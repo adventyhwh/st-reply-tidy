@@ -1,0 +1,297 @@
+.son-settings {
+    border: 1px solid var(--SmartThemeBorderColor, #646464);
+    border-radius: 8px;
+    min-inline-size: 0;
+    padding: 0 0.65rem;
+}
+
+.son-settings summary {
+    cursor: pointer;
+    padding-block: 0.7rem;
+    font-weight: 600;
+    min-block-size: 44px;
+    box-sizing: border-box;
+}
+
+.son-settings-body {
+    display: grid;
+    gap: 0.55rem;
+    min-inline-size: 0;
+    padding-block: 0.3rem 0.7rem;
+}
+
+.son-settings-body > label {
+    display: grid;
+    gap: 0.25rem;
+    min-inline-size: 0;
+}
+
+.son-settings .son-check {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-block-size: 44px;
+    padding: 0.35rem 0.25rem;
+    cursor: pointer;
+}
+
+.son-check input {
+    flex: 0 0 auto;
+}
+
+.son-check span {
+    display: grid;
+    gap: 0.15rem;
+}
+
+.son-settings .son-switches {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0.2rem 0.55rem;
+    border: 1px solid var(--SmartThemeBorderColor, #646464);
+    border-radius: 8px;
+}
+
+.son-switches .son-check + .son-check {
+    border-block-start: 1px solid var(--SmartThemeBorderColor, #646464);
+}
+
+.son-settings small {
+    line-height: 1.35;
+}
+
+.son-status {
+    margin: 0;
+    padding: 0.55rem 0.65rem;
+    border-radius: 7px;
+    background: color-mix(in srgb, currentColor 10%, transparent);
+    overflow-wrap: anywhere;
+}
+
+.son-primary {
+    font-weight: 600;
+}
+
+.son-shortcuts {
+    display: grid;
+    gap: 0.45rem;
+}
+
+.son-shortcuts .son-primary {
+    min-block-size: 48px;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.son-settings-body input:not([type='checkbox']),
+.son-settings-body textarea {
+    inline-size: 100%;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+}
+
+.son-settings-body textarea {
+    resize: vertical;
+}
+
+body.son-disabled .mes .extraMesButtons .son-message-button,
+body.son-disabled .mes .son-message-quick {
+    display: none;
+}
+
+.mes .extraMesButtons .son-message-button {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+    min-block-size: 44px;
+    min-inline-size: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font-size: 1rem;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.mes .son-message-quick {
+    display: none;
+}
+
+.son-dialog {
+    inline-size: min(24rem, calc(100% - 1.5rem));
+    max-block-size: 82dvh;
+    box-sizing: border-box;
+    padding: 1rem;
+    border: 1px solid var(--SmartThemeBorderColor, #646464);
+    border-radius: 12px;
+    background: var(--SmartThemeBlurTintColor, #252525);
+    color: var(--SmartThemeBodyColor, #f3f3f3);
+    backdrop-filter: blur(16px);
+    overflow-y: auto;
+}
+
+@media (max-width: 600px) {
+    .mes .son-message-quick {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex: 0 0 auto;
+        min-inline-size: 44px;
+        font-weight: 600;
+    }
+
+    .mes .extraMesButtons .son-message-button {
+        display: none;
+    }
+
+    .son-dialog.son-menu {
+        position: fixed;
+        inset: auto 0 0;
+        margin: 0 auto;
+        inline-size: min(100%, 32rem);
+        padding-block-end: max(1rem, env(safe-area-inset-bottom));
+        border-radius: 16px 16px 0 0;
+    }
+}
+
+.son-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+}
+
+.son-dialog h3 {
+    margin-block: 0 0.7rem;
+}
+
+.son-dialog-body {
+    display: grid;
+    gap: 0.5rem;
+}
+
+.son-action {
+    min-block-size: 44px;
+    padding: 0.4rem 0.7rem;
+    border: 1px solid currentColor;
+    border-radius: 7px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    touch-action: manipulation;
+}
+
+.son-action:disabled {
+    opacity: 0.5;
+    cursor: default;
+}
+
+.son-close {
+    inline-size: 100%;
+    margin-block-start: 0.65rem;
+}
+
+.son-dialog pre {
+    margin: 0;
+    font: inherit;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.son-diagnostics {
+    display: grid;
+    gap: 0.55rem;
+}
+
+.son-diagnostic {
+    border-block-start: 1px solid var(--SmartThemeBorderColor, #646464);
+    padding-block-start: 0.45rem;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+.son-diagnostic h4, .son-diagnostic ul {
+    margin-block: 0.15rem 0.35rem;
+}
+
+.son-diagnostic ul {
+    padding-inline-start: 1.25rem;
+}
+
+.son-diff-text, .son-error-panel pre {
+    margin: 0.2rem 0 0.55rem;
+    padding: 0.45rem 0.55rem;
+    max-block-size: 13rem;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--SmartThemeBorderColor, #646464);
+    border-radius: 6px;
+    font: inherit;
+}
+
+.son-diagnostic summary, .son-error-panel summary {
+    cursor: pointer;
+}
+
+.son-undo {
+    font-weight: 600;
+    background: color-mix(in srgb, currentColor 11%, transparent);
+}
+
+.son-error-panel, .son-error-toast {
+    border: 1px solid #ed818c;
+    border-radius: 9px;
+    background: #761f30;
+    color: #fff;
+    padding: 0.65rem 0.75rem;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+}
+
+.son-error-panel p {
+    margin: 0.35rem 0;
+}
+
+.son-error-toast {
+    box-sizing: border-box;
+    position: fixed;
+    z-index: 99999;
+    inset: max(0.75rem, env(safe-area-inset-top)) 0 auto;
+    margin-inline: auto;
+    inline-size: min(34rem, calc(100% - 1.2rem));
+    box-shadow: 0 0.4rem 1rem #0007;
+    pointer-events: none;
+}
+
+.son-api-progress {
+    position: fixed;
+    z-index: 99998;
+    inset: auto 0 max(0.75rem, env(safe-area-inset-bottom));
+    inline-size: min(32rem, calc(100% - 1.5rem));
+    margin-inline: auto;
+    box-sizing: border-box;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border: 1px solid var(--SmartThemeBorderColor, #686868);
+    border-radius: 9px;
+    background: #212d3d;
+    color: #fff;
+    padding: 0.45rem 0.7rem;
+}
+
+.son-api-progress[hidden] {
+    display: none;
+}
+
+.son-format-samples, .son-format-sample {
+    display: grid;
+    gap: 0.45rem;
+    overflow-wrap: anywhere;
+}
+
+.son-format-sample {
+    padding: 0.6rem;
+    border: 1px solid var(--SmartThemeBorderColor, #686868);
+    border-radius: 8px;
+}

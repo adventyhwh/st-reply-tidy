@@ -1,0 +1,10 @@
+{
+  "display_name": "ReplyTidy",
+  "loading_order": 1,
+  "js": "index.js",
+  "css": "style.css",
+  "requires": [],
+  "optional": [],
+  "author": "Output Normalizer contributors",
+  "version": "3.0.2"
+}

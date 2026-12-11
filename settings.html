@@ -1,0 +1,72 @@
+<details class="son-settings">
+    <summary>回复清洗 · ReplyTidy</summary>
+    <div class="son-settings-body">
+        <p class="son-status" role="status" data-son-status></p>
+        <div class="son-shortcuts">
+            <button type="button" class="son-action son-primary" data-clean-latest>本地清洗最新一条 AI 回复</button>
+            <button type="button" class="son-action son-primary" data-repair-latest>副 API 修复最新一条 AI 回复</button>
+            <button type="button" class="son-action son-primary" data-rerun-variables>补跑本轮变量</button>
+        </div>
+        <section class="son-error-panel" data-son-error hidden aria-live="polite">
+            <strong>最近一次报错详情</strong>
+            <p data-son-error-message></p>
+            <p data-son-error-advice></p>
+            <details>
+                <summary>展开原始状态码或响应片段</summary>
+                <pre data-son-error-raw></pre>
+            </details>
+        </section>
+        <fieldset class="son-switches">
+            <legend>常用开关</legend>
+            <label class="son-check"><input type="checkbox" data-setting="enabled"><span><strong>启用插件</strong><small>打开后可从消息菜单或设置里清洗回复。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="autoNormalize"><span><strong>新回复自动清洗</strong><small>角色回复生成完毕后自动整理。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="enableDedup"><span><strong>重复内容自动去重</strong><small>清理相同的段落、选项和重复块。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="enableMvuFix"><span><strong>MVU 路径与残缺指令修复</strong><small>修正能确认的路径，隔离缺字段的指令。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="enableMvuReviveRemoved"><span><strong>离场角色返场自动补建节点</strong><small>用本聊天中能确认的离场前快照补回角色节点。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="dropUnknownMvuPaths"><span><strong>跳过不存在的 MVU 字段</strong><small>自动跳过角色卡里没有的字段，减少报错。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="showToast"><span><strong>修复后轻提示</strong><small>有改动或警告时提示。红色报错始终显示。</small></span></label>
+        </fieldset>
+        <details>
+            <summary>格式样本</summary>
+            <div class="son-settings-body">
+                <small>最多保存三条。只提取原始回复的标签、顺序和换行规则。</small>
+                <div class="son-format-samples" data-format-samples></div>
+            </div>
+        </details>
+
+        <details class="son-advanced">
+            <summary>高级设置</summary>
+            <div class="son-settings-body">
+                <label>透传保护标签（逗号分隔）
+                    <input type="text" class="text_pole" data-setting="protectedTags" autocapitalize="off" spellcheck="false">
+                </label>
+                <details>
+                    <summary>副 API 设置</summary>
+                    <div class="son-settings-body">
+                        <label>接口地址 <input type="url" class="text_pole" data-setting="baseUrl" placeholder="https://api.example.com/v1" autocapitalize="off" spellcheck="false"></label>
+                        <label>API Key <input type="password" class="text_pole" data-setting="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                        <label class="son-check"><input type="checkbox" data-setting="rememberApiKey"><span><strong>记住 API Key</strong><small>打开后存入酒馆的扩展设置，关闭时仅保存在此标签页会话。</small></span></label>
+                        <label>模型名称 <input type="text" class="text_pole" data-setting="model" autocapitalize="off" spellcheck="false"></label>
+                        <label>等待时间（秒） <input type="number" class="text_pole" data-setting="apiTimeoutSeconds" min="1" max="600" step="1" inputmode="numeric"></label>
+                        <small>副 API 只接收选中的一条回复。已闭合的思考块用占位符发送。</small>
+                        <small>「补跑本轮变量」会发送选中回复的正文、上一轮变量和结构摘要，用于重新生成本轮补丁。</small>
+                        <button type="button" class="son-action" data-test-api>测试连接</button>
+                        <div role="status" data-api-status></div>
+                    </div>
+                </details>
+                <details>
+                    <summary>本地测试沙盒</summary>
+                    <div class="son-settings-body">
+                        <label>原始文本 <textarea class="text_pole" rows="5" data-sandbox-input spellcheck="false"></textarea></label>
+                        <label>合法 MVU 路径（每行一条） <textarea class="text_pole" rows="4" data-sandbox-paths placeholder="/角色/关系/阶段" spellcheck="false"></textarea></label>
+                        <button type="button" class="son-action" data-load-paths>载入当前聊天的 MVU 路径</button>
+                        <small role="status" data-sandbox-status></small>
+                        <button type="button" class="son-action" data-run-sandbox>预览清洗结果</button>
+                        <label>清洗结果 <textarea class="text_pole" rows="5" data-sandbox-result readonly spellcheck="false"></textarea></label>
+                        <div class="son-diagnostics" data-sandbox-log aria-live="polite"></div>
+                    </div>
+                </details>
+            </div>
+        </details>
+    </div>
+</details>
