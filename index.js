@@ -105,11 +105,13 @@ function saveApiKey() {
     }
 }
 
-function localConfig(id, hash) {
+function localConfig(id, hash, modes) {
     const st = context();
     const formatProfile = activeProfile();
     const mvu = mvuCache.read(st, id, hash ?? contentHash(messageAt(id)?.mes ?? ''));
-    return { ...settings, ...mvu, ...auxiliaryModes(st, globalThis.document), formatProfile };
+    // Keep the cached MVU constraints together so spreading options never evaluates their lazy getters.
+    return { ...settings, ...(modes ?? auxiliaryModes(st, globalThis.document)), formatProfile,
+        mvuConstraints: mvu, hasMvuState: mvu.hasMvuState };
 }
 
 function externalBusy(target) {
@@ -257,7 +259,9 @@ function cleanAutomatically(id, type) {
     if (!release) return;
     try {
         processed.set(message, { fingerprint, text: message.mes });
-        const result = normalizeOutput(message.mes, { ...localConfig(id, hash), preserveExternalUpdates: true });
+        const config = localConfig(id, hash, modes);
+        config.preserveExternalUpdates = true;
+        const result = normalizeOutput(message.mes, config);
         reportResult(id, result);
         if (!result.changed) return;
         storeResult(message, result, 'auto');
@@ -451,34 +455,6 @@ function renderComparison(container, before, after) {
     container.append(area);
 }
 
-async function confirmManualSave(st, id, expected, variables) {
-    const chatId = st.chatId ?? st.getCurrentChatId?.();
-    const avatar = st.characters?.[st.characterId]?.avatar;
-    if (!chatId || typeof st.getRequestHeaders !== 'function' || (!st.groupId && !avatar)) return;
-    const path = st.groupId ? '/api/chats/group/get' : '/api/chats/get';
-    const body = st.groupId ? { id: chatId } : { file_name: chatId, avatar_url: avatar };
-    let response;
-    try {
-        response = await fetch(path, {
-            method: 'POST', headers: st.getRequestHeaders(), body: JSON.stringify(body),
-            signal: AbortSignal.timeout?.(15_000),
-        });
-        if (response.ok) {
-            const rows = await response.json();
-            const offset = rows[0]?.chat_metadata !== undefined ? 1 : 0;
-            const record = rows[Number(id) + offset];
-            const messageData = record?.variables?.[record.swipe_id ?? 0];
-            const chatData = rows[0]?.chat_metadata?.variables;
-            if (record?.mes === expected && (!variables
-                || (JSON.stringify(messageData?.stat_data) === JSON.stringify(variables.message.stat_data)
-                    && (!variables.chat || JSON.stringify(chatData?.stat_data) === JSON.stringify(variables.chat.stat_data))))) return;
-        }
-    } catch (error) {
-        throw new RepairError('save', '无法确认酒馆是否保存了这次修改。', { status: response?.status, response: error.message });
-    }
-    throw new RepairError('save', '从酒馆读回的聊天没有确认这次修改。', { status: response.status });
-}
-
 async function applyManual(id, message, result, source, variableChange) {
     const st = context();
     const target = messageRound(st, id);
@@ -505,7 +481,7 @@ async function applyManual(id, message, result, source, variableChange) {
         }
         refresh(id, message);
         rendered = true;
-        if (await saveChatConditional() === false) throw new Error('酒馆未能保存这次修改。');
+        await saveChatConditional();
     } catch (error) {
         if (swipeIndex(message) !== index || message.mes !== result.normalized) throw error;
         message.mes = original;
@@ -539,7 +515,6 @@ async function applyManual(id, message, result, source, variableChange) {
         }
         throw error;
     }
-    await confirmManualSave(st, id, result.normalized, variableChange?.after);
     reportResult(id, result);
 }
 
@@ -591,10 +566,7 @@ async function runActionOnce(action, id, message, target) {
             const missing = /(?:缺失 <([^>]+)>|<([^>]+)> 缺失)/.exec(warning);
             return !missing || !externalBlock(missing[1] ?? missing[2], config);
         });
-        const warnings = new Set([
-            ...retained, ...validateOutput(message.mes, config),
-            ...normalizeOutput(message.mes, config).warnings,
-        ]);
+        const warnings = new Set([...retained, ...validateOutput(message.mes, config)]);
         const view = showDialog('改动对比与诊断');
         renderDiagnostics(view, record?.changes ?? [], [...warnings]);
         const modes = [config.mvuExternal && 'MVU 额外模型解析模式', config.tableIndependent && (config.tableExternal ? '独立填表外部 API 模式' : '独立填表模式')].filter(Boolean);
@@ -653,7 +625,7 @@ async function runActionOnce(action, id, message, target) {
     apiJob = job;
     paintStatus();
     paintProgress();
-    const timer = setInterval(paintProgress, 250);
+    const timer = setInterval(paintProgress, 1000);
     try {
         const controls = {
             signal: job.controller.signal,
@@ -777,16 +749,10 @@ function mountMessageButtons() {
     let scheduled = false;
     new MutationObserver(records => {
         for (const record of records) {
-            if (record.target.closest?.('.mes_text, .mes_reasoning')) continue;
             for (const node of record.addedNodes) {
                 if (!(node instanceof Element)) continue;
                 if (node.matches(selector)) pending.add(node);
-                else if (node.matches('.extraMesButtons')) {
-                    const row = node.closest(selector);
-                    if (row) pending.add(row);
-                } else if (record.target === chat) {
-                    node.querySelectorAll(selector).forEach(row => pending.add(row));
-                }
+                else node.querySelectorAll(selector).forEach(row => pending.add(row));
             }
         }
         if (scheduled || !pending.size) return;
@@ -796,7 +762,7 @@ function mountMessageButtons() {
             for (const row of pending) if (chat.contains(row)) addMessageButton(row);
             pending.clear();
         });
-    }).observe(chat, { childList: true, subtree: true });
+    }).observe(chat, { childList: true, subtree: false });
 }
 
 function formatSamples() {
@@ -938,7 +904,7 @@ async function mountSettings() {
     const sandboxStatus = root.querySelector('[data-sandbox-status]');
     root.querySelector('[data-load-paths]').addEventListener('click', () => {
         const { chat } = context();
-        const paths = localConfig(chat.length - 1).mvuPaths ?? new Set();
+        const paths = localConfig(chat.length - 1).mvuConstraints.mvuPaths;
         sandboxPaths.value = Array.from(paths).join('\n');
         sandboxStatus.textContent = paths.size ? '已载入 ' + paths.size + ' 条路径' : '当前聊天还没有可读取的 MVU 路径';
     });

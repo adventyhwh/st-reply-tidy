@@ -4,7 +4,7 @@ export function savedConnectionProfiles(context) {
     return (Array.isArray(profiles) ? profiles : []).filter(profile => profile?.id && profile?.name);
 }
 
-export function fillConnectionSelect(select, context, selectedId, placeholder = '请选择已保存配置') {
+function fillConnectionSelect(select, context, selectedId, placeholder = '请选择已保存配置') {
     const profiles = savedConnectionProfiles(context);
     const options = [[placeholder, ''], ...profiles.map(profile => [profile.name, profile.id])];
     const next = JSON.stringify(options);
@@ -22,8 +22,16 @@ export function fillConnectionSelect(select, context, selectedId, placeholder = 
 
 export function bindConnectionSelect(select, getContext, getSelected, placeholder) {
     const refresh = () => fillConnectionSelect(select, getContext(), getSelected(), placeholder);
-    select.addEventListener('focus', refresh);
-    select.addEventListener('pointerdown', refresh);
+    // Refresh before the native picker opens. A pointer click can also deliver focus.
+    let lastRefresh = -Infinity;
+    const onOpen = () => {
+        const now = performance.now();
+        if (now - lastRefresh < 150) return;
+        lastRefresh = now;
+        refresh();
+    };
+    select.addEventListener('focus', onOpen);
+    select.addEventListener('pointerdown', onOpen);
     refresh();
     return refresh;
 }
@@ -74,7 +82,7 @@ export function legacyProfileReference(id) {
     return `replytidy-profile:${id}`;
 }
 
-export async function verifyConnectionBinding(context, id, signal, fetchImpl = globalThis.fetch) {
+async function verifyConnectionBinding(context, id, signal, fetchImpl = globalThis.fetch) {
     const response = await fetchImpl(nativeEndpoint + '/replytidy-profile', {
         method: 'POST', headers: context.getRequestHeaders(), credentials: 'same-origin',
         signal, body: JSON.stringify({ profile_id: id }),

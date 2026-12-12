@@ -8,6 +8,11 @@ const pointer = parts => '/' + parts.map(encode).join('/');
 
 export function collectMvuPaths(tree, containers) {
     const paths = new Set();
+    walkMvuTree(tree, paths, containers);
+    return paths;
+}
+
+function walkMvuTree(tree, paths, containers) {
     const ancestors = new Set();
     function visit(node, prefix) {
         if (!node || typeof node !== 'object' || ancestors.has(node)) return;
@@ -16,21 +21,29 @@ export function collectMvuPaths(tree, containers) {
         for (const [key, value] of Object.entries(node)) {
             if (key === '$internal') continue;
             const path = prefix + '/' + encode(key);
-            paths.add(path);
+            paths?.add(path);
             visit(value, path);
         }
         ancestors.delete(node);
     }
     visit(tree, '');
-    return paths;
 }
 
 export function mvuTreeConstraints(tree, schema) {
-    const containers = new Set();
+    let containers;
+    let extensible;
     return {
-        mvuPaths: collectMvuPaths(tree, containers),
-        mvuContainers: containers,
-        mvuExtensiblePaths: extensiblePaths(schema, tree),
+        mvuPaths: collectMvuPaths(tree),
+        get mvuContainers() {
+            if (!containers) {
+                containers = new Set();
+                walkMvuTree(tree, null, containers);
+            }
+            return containers;
+        },
+        get mvuExtensiblePaths() {
+            return extensible ??= extensiblePaths(schema, tree);
+        },
         mvuSchema: schema,
         hasMvuState: Boolean(tree),
     };
@@ -172,9 +185,8 @@ export function createMvuContextCache(findRemovals, helper = () => globalThis.Ta
             const saved = rowSnapshot(row);
             const latest = helperLive ?? saved ?? history.snapshot ?? metadataSnapshot(context);
             const schema = latest?.schema ?? saved?.schema ?? history.snapshot?.schema;
-            const rules = mvuTreeConstraints(latest?.tree, schema);
-            const mvuRemovedSnapshots = new Map([...history.removed].filter(([key]) => !rules.mvuPaths.has(key)));
-            const value = { ...rules, mvuRemovedSnapshots };
+            const value = mvuTreeConstraints(latest?.tree, schema);
+            value.mvuRemovedSnapshots = new Map([...history.removed].filter(([key]) => !value.mvuPaths.has(key)));
             last = { id, row, swipe, fingerprint, value };
             return value;
         },
@@ -182,12 +194,23 @@ export function createMvuContextCache(findRemovals, helper = () => globalThis.Ta
 }
 
 export function createMvuRepairState(config) {
+    const rules = config.mvuConstraints ?? config;
+    let containers;
+    let extensible;
     return {
-        live: new Set(config.mvuPaths ?? []),
-        containers: config.mvuContainers ? new Set(config.mvuContainers) : null,
-        schema: config.mvuSchema,
-        extensible: new Set(config.mvuExtensiblePaths ?? []),
-        removed: config.enableMvuReviveRemoved === false ? new Map() : new Map(config.mvuRemovedSnapshots ?? []),
+        live: new Set(rules.mvuPaths ?? []),
+        get containers() {
+            if (containers === undefined) {
+                const source = rules.mvuContainers;
+                containers = source ? new Set(source) : null;
+            }
+            return containers;
+        },
+        schema: rules.mvuSchema,
+        get extensible() {
+            return extensible ??= new Set(rules.mvuExtensiblePaths ?? []);
+        },
+        removed: config.enableMvuReviveRemoved === false ? new Map() : new Map(rules.mvuRemovedSnapshots ?? config.mvuRemovedSnapshots ?? []),
     };
 }
 

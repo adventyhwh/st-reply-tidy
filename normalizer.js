@@ -188,6 +188,13 @@ function closingIndex(tokens, openingIndex, matches) {
     return lastClose;
 }
 
+function hasLaterClose(tokens, index, key) {
+    for (let i = index + 1; i < tokens.length; i++) {
+        if (tokens[i].closing && tokens[i].key === key) return true;
+    }
+    return false;
+}
+
 export function closedThoughtBodies(raw, config = {}, aliases = false) {
     const opaque = protectedNames(config);
     const text = stripOuterFence(raw, opaque);
@@ -226,6 +233,8 @@ export function inspectOutput(rawText, config = {}) {
     const warnings = new Set();
     const blocks = [];
     const nested = [];
+    let hasPreset = Boolean(config.formatProfile);
+    let structuralRepair = text !== rawText;
     let active = null;
     let cursor = 0;
 
@@ -236,6 +245,7 @@ export function inspectOutput(rawText, config = {}) {
     }
 
     function noteUnclosed(kind) {
+        structuralRepair = true;
         warnings.add(`<${kind}> 未闭合。`);
         changes.add(`补全 </${kind}>`);
     }
@@ -274,12 +284,14 @@ export function inspectOutput(rawText, config = {}) {
         }
 
         const kind = regularKind(token.key) ?? (protectedTags.has(token.key) ? 'protected' : null);
+        if (!hasPreset && kind && token.key !== 'think'
+            && (!nested.length || (token.closing && !nested.includes(token.key)))) hasPreset = true;
         const profileNested = active?.kind === 'game' && kind && kind !== 'game' && !token.closing
             && !nested.length && config.formatProfile?.nested?.includes(token.key)
-            && tokens.slice(i + 1).some(candidate => candidate.closing && candidate.key === 'game');
+            && hasLaterClose(tokens, i, 'game');
         // An explicit end of the active block can recover an unfinished inner HTML tag.
         if (token.closing && active?.kind === kind && kind && (!nested.includes(token.key)
-            || !tokens.slice(i + 1).some(candidate => candidate.closing && candidate.key === token.key))) {
+            || !hasLaterClose(tokens, i, token.key))) {
             finish(token.start, token);
             continue;
         }
@@ -311,6 +323,8 @@ export function inspectOutput(rawText, config = {}) {
             const closeIndex = token.selfClosing ? -1 : closingIndex(tokens, i, candidate => kind === 'protected'
                 ? candidate.key === token.key : THINK_ALIASES.has(candidate.key));
             const close = tokens[closeIndex];
+            // Preserve the existing recovery for a broken thought containing an unterminated comment.
+            if (token.key === 'think' && (close ? close.key !== 'think' : tokens[i + 1]?.unterminated)) hasPreset = true;
             // A missing protected closer is ambiguous. Keep the entire remaining payload opaque.
             const nextGame = kind === 'think_nya' && !close && !token.selfClosing
                 ? tokens.findIndex((candidate, index) => index > i && candidate.key === 'game' && !candidate.closing)
@@ -362,7 +376,7 @@ export function inspectOutput(rawText, config = {}) {
         }
     }
     finish(text.length);
-    return { text, blocks, changes: [...changes], warnings: [...warnings] };
+    return { text, blocks, changes: [...changes], warnings: [...warnings], hasPreset, structuralRepair };
 }
 
 const trimPayload = text => text.replace(/^[^\S\uFEFF]+|[^\S\uFEFF]+$/g, '');
@@ -599,10 +613,10 @@ function dedupeProse(text, changes, game) {
     return result;
 }
 
-function normalizePass(rawText, config) {
-    const { blocks, changes, warnings } = inspectOutput(rawText, config);
+function normalizePass(rawText, config, verify) {
+    const { blocks, changes, warnings, hasPreset, structuralRepair } = inspectOutput(rawText, config);
     warnings.push(...missingUpdateWarnings(rawText, blocks, config));
-    if (warnings.includes(MVU_THOUGHT_WARNING)) {
+    if (!hasPreset || warnings.includes(MVU_THOUGHT_WARNING)) {
         return { normalized: rawText, changed: false, changes: [], warnings };
     }
     const dedup = config.enableDedup !== false;
@@ -610,17 +624,21 @@ function normalizePass(rawText, config) {
         : { ...block, content: shieldCodeTags(block.content, changes, config) });
     if (dedup) cleaned = dedupeBlocks(cleaned, changes);
     if (config.enableMvuFix !== false) {
-        const mvuConfig = { ...config, mvuRepairState: createMvuRepairState(config) };
+        let mvuConfig;
+        let repaired = false;
         cleaned = cleaned.map(block => {
-            const isMvu = ['updatevariable', 'update'].includes(block.tag)
+            const isMvu = isUpdateBlock(block)
                 || config.formatProfile?.mvu.some(([tag]) => tag === block.tag);
             if (!isMvu || !block.close || (config.preserveExternalUpdates && externalBlock(block.tag, config))) return block;
+            mvuConfig ??= { mvuRepairState: createMvuRepairState(config), dropUnknownMvuPaths: config.dropUnknownMvuPaths };
             const fix = fixMvuBlock(block.content, mvuConfig);
             changes.push(...fix.changes);
             warnings.push(...fix.warnings);
+            if (fix.content === block.content) return block;
+            repaired = true;
             return { ...block, content: fix.content, markup: block.open + fix.content + block.close };
         });
-        if (dedup) cleaned = dedupeBlocks(cleaned, changes);
+        if (dedup && repaired) cleaned = dedupeBlocks(cleaned, changes);
     }
     const groups = new Map();
     for (const block of cleaned) {
@@ -680,23 +698,27 @@ function normalizePass(rawText, config) {
     const uniqueWarnings = [...new Set(warnings)];
     if (normalized === rawText) return { normalized, changed: false, changes: [], warnings: uniqueWarnings };
 
-    if (blocks.some(block => block.kind === 'outside')) changes.push('将标签外正文收入 <game>');
+    const outside = blocks.some(block => block.kind === 'outside');
+    if (outside) changes.push('将标签外正文收入 <game>');
     for (const [kind, parts] of groups) {
         if (kind !== 'protected' && parts.filter(block => block.kind === kind).length > 1) changes.push(`合并重复的 <${kind}>`);
     }
     changes.push('对齐顶层块顺序与换行');
+    // Only structural edits can change which block owns a delimiter on the next parse.
+    if (verify && (structuralRepair || outside || sections.length !== cleaned.length
+        || sections.some((section, index) => section.key !== outputBlockKey(cleaned[index])))) {
+        if (normalizePass(normalized, config, false).changed) {
+            uniqueWarnings.push('标签嵌套存在歧义，已保留原文。');
+            return { normalized: rawText, changed: false, changes: [], warnings: uniqueWarnings };
+        }
+    }
     return { normalized, changed: true, changes, warnings: uniqueWarnings };
 }
 
 export function normalizeOutput(rawText, config = {}) {
     if (config.formatProfile) config = { ...config, formatProfile: cleanFormatProfile(config.formatProfile) };
-    const result = normalizePass(rawText, config);
-    if (!result.changed || !normalizePass(result.normalized, config).changed) return result;
-
-    // Conflicting delimiters can change ownership when blocks move. Keep the input
-    // when a fresh parse would reinterpret the candidate and risk changing payloads.
-    return {
-        normalized: rawText, changed: false, changes: [],
-        warnings: [...result.warnings, '标签嵌套存在歧义，已保留原文。'],
-    };
+    if (!config.formatProfile && !/[<＜]/.test(rawText)) {
+        return { normalized: rawText, changed: false, changes: [], warnings: missingUpdateWarnings(rawText, [], config) };
+    }
+    return normalizePass(rawText, config, true);
 }

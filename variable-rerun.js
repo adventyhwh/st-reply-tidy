@@ -97,10 +97,12 @@ export async function rerunVariablePatch(raw, base, settings, config = {}, fetch
     const response = await requestVariablePatch({
         stat_data: clean, schema: schemaSummary(base.schema), game,
     }, settings, fetchImpl, controls);
-    return spliceVariablePatch(raw, response, { ...config, ...mvuTreeConstraints(variables, base.schema) });
+    const rules = mvuTreeConstraints(variables, base.schema);
+    rules.mvuRemovedSnapshots = config.mvuConstraints?.mvuRemovedSnapshots ?? config.mvuRemovedSnapshots;
+    return spliceVariablePatch(raw, response, { ...config, mvuConstraints: rules });
 }
 
-export function mvuFields(data) {
+function mvuFields(data) {
     return Object.fromEntries(MVU_KEYS.filter(key => Object.hasOwn(data ?? {}, key))
         .map(key => [key, structuredClone(data[key])]));
 }
