@@ -1,4 +1,5 @@
 import { createMvuRepairState, fixMvuBlock } from './mvu-fixer.js';
+import { externalBlock } from './round-coordinator.js';
 import { cleanFormatProfile, profileGap } from './format-profile.js';
 
 export const DEFAULT_PROTECTED_TAGS = Object.freeze([
@@ -8,7 +9,31 @@ export const DEFAULT_PROTECTED_TAGS = Object.freeze([
 export const PANEL_TAGS = Object.freeze(['options', 'summary', 'comment']);
 export const MVU_THOUGHT_WARNING = '原生 <think> 内含 MVU 指令或示例，改名可能让 MVU 执行这些内容，已保留原文。';
 export const MISSING_MVU_WARNING = '本轮未包含变量更新，可点「补跑本轮变量」补录。';
+export const MISSING_TABLE_WARNING = '本轮缺少填表指令块 <tableEdit>，请检查表格。';
 export const isUpdateBlock = block => block.tag === 'updatevariable' || block.tag === 'update';
+
+export function missingUpdateWarnings(text, blocks, config) {
+    const missing = [];
+    if (!text.trim()) return missing;
+    if (config.hasMvuState && !config.mvuExternal && !blocks.some(block =>
+        isUpdateBlock(block) || config.formatProfile?.mvu?.some(([tag]) => tag === block.tag))) {
+        missing.push(MISSING_MVU_WARNING);
+    }
+    if (config.hasTableState && !config.tableIndependent && !blocks.some(block => block.tag === 'tableedit')) {
+        missing.push(MISSING_TABLE_WARNING);
+    }
+    return missing;
+}
+
+export function updateAlert(warnings) {
+    const mvu = warnings.includes(MISSING_MVU_WARNING);
+    const table = warnings.includes(MISSING_TABLE_WARNING);
+    if (mvu && table) return '本轮缺少 MVU 变量更新和填表指令';
+    if (mvu) return '本轮缺少 MVU 变量更新';
+    return table ? '本轮缺少填表指令' : '';
+}
+
+export const isMissingUpdate = warning => warning === MISSING_MVU_WARNING || warning === MISSING_TABLE_WARNING;
 const THINK_ALIASES = new Set(['think_nya', 'report_nya~', 'report_nya', 'think']);
 const VOID_TAGS = new Set([
     'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta',
@@ -576,9 +601,7 @@ function dedupeProse(text, changes, game) {
 
 function normalizePass(rawText, config) {
     const { blocks, changes, warnings } = inspectOutput(rawText, config);
-    if (config.hasMvuState && rawText.trim() && !blocks.some(isUpdateBlock)) {
-        warnings.push(MISSING_MVU_WARNING);
-    }
+    warnings.push(...missingUpdateWarnings(rawText, blocks, config));
     if (warnings.includes(MVU_THOUGHT_WARNING)) {
         return { normalized: rawText, changed: false, changes: [], warnings };
     }
@@ -591,7 +614,7 @@ function normalizePass(rawText, config) {
         cleaned = cleaned.map(block => {
             const isMvu = ['updatevariable', 'update'].includes(block.tag)
                 || config.formatProfile?.mvu.some(([tag]) => tag === block.tag);
-            if (!isMvu || !block.close) return block;
+            if (!isMvu || !block.close || (config.preserveExternalUpdates && externalBlock(block.tag, config))) return block;
             const fix = fixMvuBlock(block.content, mvuConfig);
             changes.push(...fix.changes);
             warnings.push(...fix.warnings);

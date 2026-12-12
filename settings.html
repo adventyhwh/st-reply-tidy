@@ -24,7 +24,7 @@
             <label class="son-check"><input type="checkbox" data-setting="enableMvuFix"><span><strong>MVU 路径与残缺指令修复</strong><small>修正能确认的路径，隔离缺字段的指令。</small></span></label>
             <label class="son-check"><input type="checkbox" data-setting="enableMvuReviveRemoved"><span><strong>离场角色返场自动补建节点</strong><small>用本聊天中能确认的离场前快照补回角色节点。</small></span></label>
             <label class="son-check"><input type="checkbox" data-setting="dropUnknownMvuPaths"><span><strong>跳过不存在的 MVU 字段</strong><small>自动跳过角色卡里没有的字段，减少报错。</small></span></label>
-            <label class="son-check"><input type="checkbox" data-setting="showToast"><span><strong>修复后轻提示</strong><small>有改动或警告时提示。红色报错始终显示。</small></span></label>
+            <label class="son-check"><input type="checkbox" data-setting="showToast"><span><strong>修复后轻提示</strong><small>主回复漏写 MVU 或填表时标红，普通警告标黄。运行出错时始终提示。</small></span></label>
         </fieldset>
         <details>
             <summary>格式样本</summary>
@@ -43,14 +43,24 @@
                 <details>
                     <summary>副 API 设置</summary>
                     <div class="son-settings-body">
-                        <label>接口地址 <input type="url" class="text_pole" data-setting="baseUrl" placeholder="https://api.example.com/v1" autocapitalize="off" spellcheck="false"></label>
-                        <label>API Key <input type="password" class="text_pole" data-setting="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
-                        <label class="son-check"><input type="checkbox" data-setting="rememberApiKey"><span><strong>记住 API Key</strong><small>打开后存入酒馆的扩展设置，关闭时仅保存在此标签页会话。</small></span></label>
-                        <label>模型名称 <input type="text" class="text_pole" data-setting="model" autocapitalize="off" spellcheck="false"></label>
+                        <label>副 API 配置来源
+                            <select class="text_pole" data-setting="apiSource">
+                                <option value="profile">选择酒馆已保存配置</option>
+                                <option value="manual">自定义手动填写</option>
+                            </select>
+                        </label>
+                        <label data-profile-api>酒馆连接配置 <select class="text_pole" data-setting="apiProfileId"></select></label>
+                        <label data-profile-api>覆盖模型名（选填） <input type="text" class="text_pole" data-setting="profileModelOverride" autocapitalize="off" spellcheck="false"></label>
+                        <label data-manual-api hidden>接口地址 <input type="url" class="text_pole" data-setting="baseUrl" placeholder="https://api.example.com/v1" autocapitalize="off" spellcheck="false"></label>
+                        <label data-manual-api hidden>API Key <input type="password" class="text_pole" data-setting="apiKey" autocomplete="off" autocapitalize="off" spellcheck="false"></label>
+                        <label data-manual-api hidden class="son-check"><input type="checkbox" data-setting="rememberApiKey"><span><strong>记住 API Key</strong><small>打开后存入酒馆的扩展设置，关闭时仅保存在此标签页会话。</small></span></label>
+                        <label data-manual-api hidden>模型名称 <input type="text" class="text_pole" data-setting="model" autocapitalize="off" spellcheck="false"></label>
+                        <div data-api-thinking></div>
                         <label>等待时间（秒） <input type="number" class="text_pole" data-setting="apiTimeoutSeconds" min="1" max="600" step="1" inputmode="numeric"></label>
                         <small>副 API 只接收选中的一条回复。已闭合的思考块用占位符发送。</small>
                         <small>「补跑本轮变量」会发送选中回复的正文、上一轮变量和结构摘要，用于重新生成本轮补丁。</small>
                         <button type="button" class="son-action" data-test-api>测试连接</button>
+                        <button type="button" class="son-action" data-cancel-api-test hidden>取消测试</button>
                         <div role="status" data-api-status></div>
                     </div>
                 </details>

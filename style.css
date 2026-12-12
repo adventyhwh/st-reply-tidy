@@ -237,7 +237,7 @@ body.son-disabled .mes .son-message-quick {
     background: color-mix(in srgb, currentColor 11%, transparent);
 }
 
-.son-error-panel, .son-error-toast {
+.son-error-panel, .son-error-toast, .son-missing-update {
     border: 1px solid #ed818c;
     border-radius: 9px;
     background: #761f30;
@@ -294,4 +294,33 @@ body.son-disabled .mes .son-message-quick {
     padding: 0.6rem;
     border: 1px solid var(--SmartThemeBorderColor, #686868);
     border-radius: 8px;
+}
+.son-connection-picker {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    margin-block: 0.5rem;
+}
+
+.son-connection-picker select,
+.son-connection-picker button,
+.son-thinking-setting select,
+.son-settings [data-profile-api] select,
+.son-settings select[data-setting="apiSource"] {
+    width: 100%;
+    max-width: 100%;
+    min-height: 44px;
+}
+
+.son-thinking-setting {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+    margin-block: 0.5rem;
+}
+
+.son-settings [data-profile-api][hidden],
+.son-settings [data-manual-api][hidden],
+.son-settings [data-cancel-api-test][hidden] {
+    display: none;
 }

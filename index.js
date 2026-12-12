@@ -1,9 +1,14 @@
-import { DEFAULT_PROTECTED_TAGS, extractFormatProfile, inspectOutput, MISSING_MVU_WARNING, normalizeOutput } from './normalizer.js';
+import { DEFAULT_PROTECTED_TAGS, extractFormatProfile, inspectOutput, isMissingUpdate, normalizeOutput, updateAlert } from './normalizer.js';
 import { validateOutput } from './validator.js';
 import { formatRepairError, RepairError, repairWithLlm, testConnection } from './llm-repair.js';
 import { cleanFormatProfile } from './format-profile.js';
 import { createMvuContextCache, removedMvuPaths } from './mvu-fixer.js';
 import { prepareVariableRerun, rerunVariablePatch, restoreVariableRerun } from './variable-rerun.js';
+import { bindConnectionSelect, requestSavedConnection, savedConnectionProfiles } from './connection-profiles.js';
+import { mountMvuConnectionPicker } from './mvu-connection-picker.js';
+import { auxiliaryModes, externalBlock, getRoundCoordinator, messageRound } from './round-coordinator.js';
+import { addThinkingSelect } from './thinking.js';
+import { installMvuRoundBridge } from './mvu-round-bridge.js';
 
 const ID = 'st-output-normalizer';
 const META = 'output_normalizer';
@@ -17,6 +22,11 @@ const DEFAULTS = {
     dropUnknownMvuPaths: false,
     showToast: true,
     rememberApiKey: false,
+    apiSource: 'profile',
+    apiProfileId: '',
+    profileModelOverride: '',
+    apiThinking: 'default',
+    mvuThinking: 'disabled',
     protectedTags: DEFAULT_PROTECTED_TAGS.join(', '),
     baseUrl: '',
     model: '',
@@ -27,8 +37,12 @@ const DEFAULTS = {
 
 const context = () => globalThis.SillyTavern.getContext();
 const { eventSource, event_types: events, extensionSettings } = context();
-const settings = extensionSettings[ID] = { ...DEFAULTS, ...extensionSettings[ID] };
+const savedSettings = extensionSettings[ID];
+const settings = extensionSettings[ID] = { ...DEFAULTS, ...savedSettings };
+if (!savedSettings?.apiSource && settings.baseUrl && settings.model) settings.apiSource = 'manual';
 const processed = new WeakMap();
+const rounds = getRoundCoordinator();
+installMvuRoundBridge(context, rounds);
 const pendingRender = new WeakMap();
 let apiJob;
 let progress;
@@ -47,6 +61,7 @@ const mvuCache = createMvuContextCache(text => {
 let dialog;
 let settingsRoot;
 let lastSummary = '本次打开后还未清洗';
+let lastAlert = '';
 let lastError;
 let errorToast;
 let errorTimer;
@@ -57,6 +72,27 @@ try {
     // The key can still be used for this page load if browser storage is disabled.
 }
 if (!settings.rememberApiKey) delete settings.apiKey;
+
+function profileApiSettings(id, modelOverride, level = settings.apiThinking, round) {
+    const st = context();
+    const profile = savedConnectionProfiles(st).find(item => item.id === id);
+    if (!profile) throw new RepairError('config', '请选择仍存在的酒馆连接配置。');
+    if (profile.mode !== 'cc') throw new RepairError('config', '请选择聊天补全类型的酒馆连接配置。');
+    return {
+        apiTimeoutSeconds: settings.apiTimeoutSeconds,
+        apiThinking: level,
+        model: String(modelOverride ?? '').trim() || profile.model,
+        requestProfile: (payload, signal) => requestSavedConnection(st, profile, {
+            ...payload, ...(round ? { replytidy_round: { lane: 'replytidy', chatId: round.chatId,
+                messageId: round.messageId, swipeId: round.swipeId } } : {}),
+        }, signal),
+    };
+}
+
+function sideApiSettings(round) {
+    return settings.apiSource === 'manual' ? { ...settings, apiKey }
+        : profileApiSettings(settings.apiProfileId, settings.profileModelOverride, settings.apiThinking, round);
+}
 
 function saveApiKey() {
     if (settings.rememberApiKey) settings.apiKey = apiKey;
@@ -73,13 +109,19 @@ function localConfig(id, hash) {
     const st = context();
     const formatProfile = activeProfile();
     const mvu = mvuCache.read(st, id, hash ?? contentHash(messageAt(id)?.mes ?? ''));
-    return { ...settings, ...mvu, formatProfile };
+    return { ...settings, ...mvu, ...auxiliaryModes(st, globalThis.document), formatProfile };
+}
+
+function externalBusy(target) {
+    return rounds.busy('mvu', target) || rounds.busy('table', target);
 }
 
 function paintStatus() {
     if (!settingsRoot) return;
     const mode = !settings.enabled ? '已关闭' : settings.autoNormalize ? '已开启自动清洗' : '手动清洗';
-    settingsRoot.querySelector('[data-son-status]').textContent = mode + ' · ' + lastSummary;
+    const status = settingsRoot.querySelector('[data-son-status]');
+    status.textContent = mode + ' · ' + lastSummary;
+    status.classList.toggle('son-missing-update', Boolean(lastAlert));
     settingsRoot.querySelector('[data-clean-latest]').disabled = !settings.enabled;
     const repair = settingsRoot.querySelector('[data-repair-latest]');
     repair.disabled = !settings.enabled || Boolean(apiJob);
@@ -114,15 +156,22 @@ function paintProgress() {
 }
 
 function reportResult(id, result) {
+    const floor = '第 ' + (Number(id) + 1) + ' 楼';
+    lastAlert = updateAlert(result.warnings);
     const parts = [];
+    if (lastAlert) parts.push(lastAlert);
     if (result.changed) parts.push(result.changes.length + ' 项改动');
-    if (result.warnings.length) parts.push(result.warnings.length + ' 条警告');
-    lastSummary = '第 ' + (Number(id) + 1) + ' 楼 · ' + (parts.join('，') || '原样保留');
+    const ordinaryCount = result.warnings.filter(warning => !isMissingUpdate(warning)).length;
+    if (ordinaryCount) parts.push(ordinaryCount + ' 条普通警告');
+    lastSummary = floor + ' · ' + (parts.join('，') || '原样保留');
     paintStatus();
     if (!settings.showToast || !parts.length) return;
+    if (lastAlert) {
+        globalThis.toastr?.error?.(lastAlert, floor + ' · 漏写提醒', { escapeHtml: true });
+        return;
+    }
     const level = result.warnings.length ? 'warning' : 'success';
-    const tip = result.warnings.includes(MISSING_MVU_WARNING) ? MISSING_MVU_WARNING
-        : parts.join('，') + (result.warnings.length ? '，可查看诊断' : '');
+    const tip = parts.join('，') + (result.warnings.length ? '，可查看诊断' : '');
     globalThis.toastr?.[level]?.(tip, '回复清洗', { escapeHtml: true });
 }
 
@@ -194,24 +243,34 @@ function cleanAutomatically(id, type) {
     if (!settings.enabled || !settings.autoNormalize || type === 'first_message') return;
     const message = messageAt(id);
     if (!message) return;
+    const target = messageRound(context(), id);
+    if (!target || rounds.isSilent(target) || externalBusy(target)) return;
+    const modes = auxiliaryModes(context(), globalThis.document);
     const fingerprint = [swipeIndex(message), settings.protectedTags, settings.activeFormatProfile,
-        settings.enableDedup, settings.enableMvuFix, settings.enableMvuReviveRemoved, settings.dropUnknownMvuPaths].join('|');
+        settings.enableDedup, settings.enableMvuFix, settings.enableMvuReviveRemoved, settings.dropUnknownMvuPaths,
+        modes.mvuExternal, modes.tableIndependent, modes.hasTableState].join('|');
     const seen = processed.get(message);
     if (seen?.fingerprint === fingerprint && seen.text === message.mes) return;
     const hash = contentHash(message.mes);
-    processed.set(message, { fingerprint, text: message.mes });
     if (backupFor(message)?.normalizedHash === hash) return;
-    const result = normalizeOutput(message.mes, localConfig(id, hash));
-    reportResult(id, result);
-    if (!result.changed) return;
-    storeResult(message, result, 'auto');
-    processed.set(message, { fingerprint, text: message.mes });
-    pendingRender.set(message, { index: swipeIndex(message), text: message.mes });
+    const release = rounds.acquire('replytidy-auto', target);
+    if (!release) return;
+    try {
+        processed.set(message, { fingerprint, text: message.mes });
+        const result = normalizeOutput(message.mes, { ...localConfig(id, hash), preserveExternalUpdates: true });
+        reportResult(id, result);
+        if (!result.changed) return;
+        storeResult(message, result, 'auto');
+        processed.set(message, { fingerprint, text: message.mes });
+        // Core will display and save this initial message. Auxiliary modes own later writes.
+        if (!modes.mvuExternal && !modes.tableIndependent) pendingRender.set(message, { index: swipeIndex(message), text: message.mes });
+    } finally { release(); }
 }
 
 function refresh(id, message) {
-    // This refresh does not emit a second MESSAGE_RECEIVED or run generation listeners again.
-    context().updateMessageBlock(id, message);
+    const st = context();
+    const target = messageRound(st, id);
+    if (target) rounds.refreshing(target, () => st.updateMessageBlock(id, message));
 }
 
 function saveChatConditional() {
@@ -262,9 +321,11 @@ listenEarly(events.MESSAGE_RECEIVED, (id, type) => {
 listenEarly(events.CHARACTER_MESSAGE_RENDERED, async (id, type) => {
     try {
         const message = messageAt(id);
+        const target = messageRound(context(), id);
         const pending = message && pendingRender.get(message);
         if (!pending) return;
         pendingRender.delete(message);
+        if (!target || rounds.isSilent(target) || externalBusy(target)) return;
         if (pending.index === swipeIndex(message) && pending.text === message.mes) refresh(id, message);
         await saveChatConditional();
     } catch (error) {
@@ -321,16 +382,19 @@ function showDialog(title, text = '', menu = false) {
 }
 
 function renderDiagnostics(container, changes, warnings) {
+    const missing = warnings.filter(isMissingUpdate);
     const groups = [
         ['排版与标签修复', changes.filter(item => !item.startsWith('去重｜') && !item.startsWith('MVU｜'))],
         ['重复内容清理', changes.filter(item => item.startsWith('去重｜')).map(item => item.slice(3))],
         ['MVU 纠错与隔离', changes.filter(item => item.startsWith('MVU｜')).map(item => item.slice(4))],
-        ['提醒与警告', warnings],
+        ['提醒与警告', warnings.filter(warning => !isMissingUpdate(warning))],
     ];
+    if (missing.length) groups.unshift(['漏写提醒', missing]);
     container.replaceChildren();
     for (const [title, items] of groups) {
         const section = document.createElement('section');
         section.className = 'son-diagnostic';
+        if (items === missing) section.classList.add('son-missing-update');
         const heading = document.createElement('h4');
         heading.textContent = title;
         const list = document.createElement('ul');
@@ -417,6 +481,8 @@ async function confirmManualSave(st, id, expected, variables) {
 
 async function applyManual(id, message, result, source, variableChange) {
     const st = context();
+    const target = messageRound(st, id);
+    if (!target || externalBusy(target)) throw new RepairError('stale', '本轮正在执行 MVU 或独立填表，请等它完成后再修改。');
     const original = message.mes;
     const extra = message.extra;
     const backup = extra?.[META];
@@ -492,6 +558,17 @@ async function perform(action, id, message) {
 }
 
 async function runAction(action, id, message) {
+    if (['diagnostics', 'sample'].includes(action)) return runActionOnce(action, id, message);
+    const target = messageRound(context(), id);
+    if (!target || target.row !== message) return;
+    if (externalBusy(target)) throw new RepairError('stale', '本轮正在执行 MVU 或独立填表，请等它完成后再修改。');
+    const release = rounds.acquire('replytidy', target);
+    if (!release) return;
+    try { return await runActionOnce(action, id, message, target); }
+    finally { release(); }
+}
+
+async function runActionOnce(action, id, message, target) {
     if (!settings.enabled || messageAt(id) !== message) return;
     const record = backupFor(message);
     if (action === 'sample') {
@@ -508,14 +585,27 @@ async function runAction(action, id, message) {
     }
     if (action === 'diagnostics') {
         const config = localConfig(id);
+        const retained = (record?.warnings ?? []).filter(warning => {
+            // 漏写只看当前回复和当前模式，补跑后不沿用旧记录里的红色提醒。
+            if (isMissingUpdate(warning)) return false;
+            const missing = /(?:缺失 <([^>]+)>|<([^>]+)> 缺失)/.exec(warning);
+            return !missing || !externalBlock(missing[1] ?? missing[2], config);
+        });
         const warnings = new Set([
-            ...(record?.warnings ?? []), ...validateOutput(message.mes, config),
+            ...retained, ...validateOutput(message.mes, config),
             ...normalizeOutput(message.mes, config).warnings,
         ]);
         const view = showDialog('改动对比与诊断');
+        renderDiagnostics(view, record?.changes ?? [], [...warnings]);
+        const modes = [config.mvuExternal && 'MVU 额外模型解析模式', config.tableIndependent && (config.tableExternal ? '独立填表外部 API 模式' : '独立填表模式')].filter(Boolean);
+        if (modes.length) {
+            const status = document.createElement('p');
+            status.setAttribute('role', 'status');
+            status.textContent = '已自动适配：' + modes.join(' · ');
+            view.prepend(status);
+        }
         const currentText = message.mes;
         const currentSwipe = swipeIndex(message);
-        renderDiagnostics(view, record?.changes ?? [], [...warnings]);
         renderComparison(view, record?.before ?? record?.raw ?? currentText, currentText);
         const undo = button('撤销本次修改（还原原文）', () => {
             dialog.close();
@@ -571,9 +661,10 @@ async function runAction(action, id, message) {
         };
         const config = localConfig(id);
         const rerun = action === 'variables' ? prepareVariableRerun(context(), id) : null;
+        const api = sideApiSettings(target);
         const result = rerun
-            ? await rerunVariablePatch(raw, rerun.base, { ...settings, apiKey }, config, globalThis.fetch, controls)
-            : await repairWithLlm(raw, { ...settings, apiKey }, config, globalThis.fetch, controls);
+            ? await rerunVariablePatch(raw, rerun.base, api, config, globalThis.fetch, controls)
+            : await repairWithLlm(raw, api, config, globalThis.fetch, controls);
         if (job.controller.signal.aborted) throw new RepairError('cancelled', '已取消副 API 修复。');
         if (!current()) throw new RepairError('stale', '副 API 返回时回复已经切换。');
         if (rerun && result.update) {
@@ -763,6 +854,22 @@ async function mountSettings() {
     paintStatus();
     showErrorDetails();
     formatSamples();
+    const profileSelect = root.querySelector('[data-setting="apiProfileId"]');
+    const refreshProfiles = bindConnectionSelect(profileSelect, context, () => settings.apiProfileId);
+    mountMvuConnectionPicker(context, (id, model) => testConnection(profileApiSettings(id, model, settings.mvuThinking)),
+        () => settings.mvuThinking, value => { settings.mvuThinking = value; context().saveSettingsDebounced(); });
+    addThinkingSelect(root.querySelector('[data-api-thinking]'), settings.apiThinking, value => {
+        settings.apiThinking = value;
+        context().saveSettingsDebounced();
+    });
+    const renderApiSource = () => {
+        const manual = settings.apiSource === 'manual';
+        for (const row of root.querySelectorAll('[data-manual-api]')) row.hidden = !manual;
+        for (const row of root.querySelectorAll('[data-profile-api]')) row.hidden = manual;
+        refreshProfiles();
+        const profile = savedConnectionProfiles(context()).find(item => item.id === settings.apiProfileId);
+        root.querySelector('[data-setting="profileModelOverride"]').placeholder = profile?.model || '留空使用配置中的模型';
+    };
     for (const input of root.querySelectorAll('[data-setting]')) {
         const key = input.dataset.setting;
         if (input.type === 'checkbox') input.checked = settings[key];
@@ -776,12 +883,18 @@ async function mountSettings() {
                 return;
             }
             settings[key] = input.type === 'checkbox' ? input.checked : input.value;
+            if (key === 'apiProfileId') {
+                settings.profileModelOverride = '';
+                root.querySelector('[data-setting="profileModelOverride"]').value = '';
+            }
+            if (key === 'apiProfileId' || key === 'apiSource') renderApiSource();
             if (key === 'rememberApiKey') saveApiKey();
             if (['protectedTags', 'enableMvuFix', 'enableMvuReviveRemoved'].includes(key)) mvuCache.reset();
             paintStatus();
             context().saveSettingsDebounced();
         });
     }
+    renderApiSource();
 
     const latest = async action => {
         const { chat } = context();
@@ -800,18 +913,24 @@ async function mountSettings() {
     root.querySelector('[data-rerun-variables]').addEventListener('click', () => void latest('variables'));
 
     const test = root.querySelector('[data-test-api]');
+    const cancelTest = root.querySelector('[data-cancel-api-test]');
     const status = root.querySelector('[data-api-status]');
     test.addEventListener('click', async () => {
+        const controller = new AbortController();
         test.disabled = true;
+        cancelTest.hidden = false;
+        cancelTest.onclick = () => controller.abort();
         status.textContent = '正在测试连接…';
         try {
-            await testConnection({ ...settings, apiKey });
+            await testConnection(sideApiSettings(), globalThis.fetch, { signal: controller.signal });
             status.textContent = '连接成功，模型已返回文本。';
         } catch (error) {
-            status.textContent = formatRepairError(error, apiKey.trim()).message;
-            reportError('测试连接', error);
+            status.textContent = controller.signal.aborted ? '已取消测试。' : formatRepairError(error, apiKey.trim()).message;
+            if (!controller.signal.aborted) reportError('测试连接', error);
         } finally {
             test.disabled = false;
+            cancelTest.hidden = true;
+            cancelTest.onclick = null;
         }
     });
 
@@ -827,7 +946,8 @@ async function mountSettings() {
         try {
             const raw = root.querySelector('[data-sandbox-input]').value;
             const mvuPaths = sandboxPaths.value.split(/\r?\n/).map(line => line.trim()).filter(line => line.startsWith('/'));
-            const config = { ...settings, mvuPaths };
+            const config = { ...settings, ...auxiliaryModes(context(), document),
+                formatProfile: activeProfile(), mvuPaths, hasMvuState: mvuPaths.length > 0 };
             const result = normalizeOutput(raw, config);
             root.querySelector('[data-sandbox-result]').value = result.normalized;
             const warnings = new Set([...result.warnings, ...validateOutput(raw, config)]);

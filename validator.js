@@ -1,16 +1,21 @@
-import { gameNestedTags, inspectOutput, isUpdateBlock, MISSING_MVU_WARNING, outputBlockKey, PANEL_TAGS } from './normalizer.js';
+import { gameNestedTags, inspectOutput, missingUpdateWarnings, outputBlockKey, PANEL_TAGS } from './normalizer.js';
 import { cleanFormatProfile, profileGap } from './format-profile.js';
+import { externalBlock } from './round-coordinator.js';
 
-function validateProfile(inspected, profile, expected, warnings) {
+function validateProfile(inspected, profile, expected, warnings, config) {
     const { blocks, text } = inspected;
     const present = new Set(blocks.map(outputBlockKey));
     for (const name of new Set([...profile.order, ...expected])) {
-        if (!present.has(name)) warnings.add('格式样本要求的 <' + name + '> 缺失。');
+        if (!present.has(name) && !externalBlock(name, config)) warnings.add('格式样本要求的 <' + name + '> 缺失。');
     }
     let previous;
     let rank = -1;
     for (const block of blocks) {
         const key = outputBlockKey(block);
+        if (externalBlock(key, config)) {
+            previous = undefined;
+            continue;
+        }
         if (key === 'outside') {
             warnings.add('存在顶层标签之外的正文。');
             continue;
@@ -43,18 +48,15 @@ export function validateOutput(text, config = {}) {
     const profile = cleanFormatProfile(config.formatProfile);
     if (profile) config = { ...config, formatProfile: profile };
     const inspected = inspectOutput(text, config);
-    const warnings = new Set(inspected.warnings);
     const { blocks } = inspected;
-    if (config.hasMvuState && text.trim() && !blocks.some(isUpdateBlock)) {
-        warnings.add(MISSING_MVU_WARNING);
-    }
-    const expected = Array.isArray(config.expectedBlocks) ? config.expectedBlocks : [];
+    const warnings = new Set([...inspected.warnings, ...missingUpdateWarnings(text, blocks, config)]);
+    const expected = Array.isArray(config.expectedBlocks) ? config.expectedBlocks.filter(name => !externalBlock(name, config)) : [];
     if (profile) {
-        validateProfile(inspected, profile, expected, warnings);
+        validateProfile(inspected, profile, expected, warnings, config);
         return [...warnings];
     }
     for (const kind of new Set(['game', ...expected])) {
-        if (!blocks.some(block => block.kind === kind)) warnings.add(`缺失 <${kind}>。`);
+        if (!blocks.some(block => block.kind === kind || outputBlockKey(block) === String(kind).toLowerCase())) warnings.add(`缺失 <${kind}>。`);
     }
 
     if (blocks.some(block => block.kind === 'outside')) warnings.add('存在顶层标签之外的正文。');
@@ -64,6 +66,7 @@ export function validateOutput(text, config = {}) {
     let previousPanelIndex = -1;
     const seen = new Set();
     for (const [index, block] of blocks.entries()) {
+        if (externalBlock(outputBlockKey(block), config)) continue;
         const rank = order.indexOf(block.kind);
         if (rank === -1) continue;
         if (rank < previousRank) warnings.add('顶层结构顺序异常，应先放思考、正文和透传块，再放尾部面板。');
